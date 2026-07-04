@@ -1,0 +1,37 @@
+---
+- name: Install upstream StackRox on SNObox cluster
+  hosts: snobox
+  gather_facts: false
+  tags:
+    - roxbox
+  vars:
+    roxbox_play_kubeconfig: "{{ sno_workdirs.ocp }}/auth/kubeconfig"
+    roxbox_merged_config: "{{ roxbox_defaults | default({}) | combine(roxbox_overrides | default({}), recursive=true) }}"
+    roxbox_merged_central: "{{ roxbox_central_defaults | default({}) | combine(roxbox_central_overrides | default({}), recursive=true) }}"
+    roxbox_merged_secured_cluster: >-
+      {{
+        roxbox_secured_cluster_defaults
+        | default({})
+        | combine(roxbox_secured_cluster_overrides | default({}), recursive=true)
+      }}
+  module_defaults:
+    kubernetes.core.k8s:
+      kubeconfig: "{{ roxbox_play_kubeconfig }}"
+    kubernetes.core.k8s_info:
+      kubeconfig: "{{ roxbox_play_kubeconfig }}"
+  tasks:
+    - name: Run roxbox role
+      ansible.builtin.import_role:
+        name: roxbox
+      vars:
+        roxbox_cluster: "{{ sno_box }}"
+        roxbox_dns: "{{ sno_dns }}"
+        roxbox_kubeconfig: "{{ roxbox_play_kubeconfig }}"
+        roxbox_kube_cli: "{{ sno_workdirs.bin }}/oc"
+        roxbox_tls: "{{ sno_tls | default({}) }}"
+        roxbox_lvms: "{{ sno_lvms | default({}) }}"
+        roxbox_config: "{{ roxbox_merged_config }}"
+        roxbox_central_config: "{{ roxbox_merged_central }}"
+        roxbox_secured_cluster_config: "{{ roxbox_merged_secured_cluster }}"
+      tags:
+        - roxbox

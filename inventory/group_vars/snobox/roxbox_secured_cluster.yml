@@ -1,0 +1,63 @@
+---
+# SecuredCluster CR defaults for the upstream StackRox SNO lab profile.
+# Override per host with roxbox_secured_cluster_overrides in
+# host_vars/<host>/roxbox.yml.
+
+roxbox_secured_cluster_defaults:
+  apiVersion: platform.stackrox.io/v1alpha1
+  kind: SecuredCluster
+  metadata:
+    labels:
+      openshift.io/cluster-monitoring: "true"
+  spec:
+    admissionControl:
+      bypass: BreakGlassAnnotation
+      contactImageScanners: DoNotScanInline
+      replicas: 1
+      listenOnCreates: true
+      listenOnEvents: true
+      listenOnUpdates: true
+      resources:
+        limits:
+          cpu: 500m
+          memory: 1Gi
+        requests:
+          cpu: 25m
+          memory: 100Mi
+      timeoutSeconds: 20
+
+    auditLogs:
+      collection: Enabled
+
+    perNode:
+      collector:
+        collection: CORE_BPF
+        resources:
+          requests:
+            cpu: 55m
+            memory: 55Mi
+      compliance:
+        resources:
+          requests:
+            cpu: 60m
+            memory: 60Mi
+      taintToleration: TolerateTaints
+
+    # Scanner workloads in this single-cluster lab are owned by the Central CR.
+    # Keep SecuredCluster scanner settings empty so Central remains the single
+    # place for legacy scanner sizing and scaling.
+    scanner: {}
+
+    # Scanner V4 workloads are also configured through the Central CR in this
+    # lab profile. Keep the SecuredCluster section empty to avoid split sizing
+    # ownership between Central and SecuredCluster.
+    scannerV4: {}
+
+    sensor:
+      resources:
+        limits:
+          cpu: "2"
+          memory: 4Gi
+        requests:
+          cpu: 50m
+          memory: 150Mi

@@ -1,0 +1,15 @@
+---
+- name: Create StackRox declarative OAuth config map
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: "{{ roxbox_oauth_config_map }}"
+        namespace: "{{ roxbox_namespace }}"
+        labels:
+          app.kubernetes.io/part-of: roxbox
+          app.kubernetes.io/component: stackrox-declarative-config
+      data: "{{ {roxbox_oauth_config_key: lookup('ansible.builtin.template', 'oauth-declarative-config.yml.j2')} }}"

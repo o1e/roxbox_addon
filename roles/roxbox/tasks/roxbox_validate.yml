@@ -1,0 +1,184 @@
+---
+- name: Derive StackRox runtime configuration
+  ansible.builtin.set_fact:
+    roxbox_operator_config: "{{ roxbox_config.operator | default({}) }}"
+    roxbox_stackrox_config: "{{ roxbox_config.stackrox | default({}) }}"
+    roxbox_secured_config: "{{ roxbox_config.secured_cluster | default({}) }}"
+    roxbox_oauth_config: "{{ roxbox_config.oauth | default({}) }}"
+    roxbox_apps_domain: "{{ roxbox_dns.apps_domain | default('apps.' ~ roxbox_cluster.clustername ~ '.' ~ roxbox_dns.base_domain) }}"
+  changed_when: false
+
+- name: Cache StackRox derived values
+  ansible.builtin.set_fact:
+    roxbox_operator_ns: "{{ roxbox_operator_config.namespace | default(roxbox_default_operator_namespace) }}"
+    roxbox_helm_repo_name: "{{ roxbox_operator_config.helm_repo_name | default(roxbox_default_helm_repo_name) }}"
+    roxbox_helm_repo_url: "{{ roxbox_operator_config.helm_repo_url | default(roxbox_default_helm_repo_url) }}"
+    roxbox_operator_release: "{{ roxbox_operator_config.release | default(roxbox_default_operator_release) }}"
+    roxbox_operator_chart: "{{ roxbox_operator_config.chart | default(roxbox_default_operator_chart) }}"
+    roxbox_operator_chart_version: "{{ roxbox_operator_config.chart_version | default(roxbox_default_operator_chart_version, true) }}"
+    roxbox_operator_wait: "{{ roxbox_operator_config.wait | default(true) | bool }}"
+    roxbox_namespace: "{{ roxbox_stackrox_config.namespace | default(roxbox_default_namespace) }}"
+    roxbox_central_name: "{{ roxbox_stackrox_config.central_name | default(roxbox_default_central_name) }}"
+    roxbox_secured_cluster_name: "{{ roxbox_stackrox_config.secured_cluster_name | default(roxbox_default_secured_cluster_name) }}"
+    roxbox_admin_secret: "{{ roxbox_stackrox_config.admin_secret | default(roxbox_default_admin_secret) }}"
+    roxbox_scanner_v4_enabled: "{{ roxbox_stackrox_config.enable_scanner_v4 | default(true) | bool }}"
+    roxbox_effective_kube_cli: >-
+      {{
+        roxbox_stackrox_config.kube_cli
+        | default(roxbox_kube_cli | default(roxbox_default_kube_cli, true), true)
+      }}
+    roxbox_route_host: "{{ roxbox_config.route_host | default('', true) }}"
+    roxbox_admin_user: "{{ roxbox_config.admin_user | default(roxbox_default_admin_user) }}"
+    roxbox_admin_password_value: "{{ roxbox_config.admin_password | default('', true) }}"
+    roxbox_cluster_name: "{{ roxbox_dns.cluster_domain | default(roxbox_cluster.clustername ~ '.' ~ roxbox_dns.base_domain) }}"
+    roxbox_central_db_storage_class: >-
+      {{
+        roxbox_config.central_db_storage_class
+        | default(roxbox_lvms.storageclass_name | default(roxbox_default_central_db_storage_class), true)
+      }}
+    roxbox_secured_enabled: "{{ roxbox_secured_config.enabled | default(true) | bool }}"
+    roxbox_crs_name: "{{ roxbox_secured_config.crs_name | default('', true) }}"
+    roxbox_central_endpoint_override: "{{ roxbox_secured_config.central_endpoint | default('', true) }}"
+    roxbox_oauth_enabled: "{{ roxbox_oauth_config.enabled | default(false) | bool }}"
+    roxbox_oauth_provider_name: "{{ roxbox_oauth_config.provider_name | default(roxbox_default_oauth_provider_name) }}"
+    roxbox_oauth_config_map: "{{ roxbox_oauth_config.config_map | default(roxbox_default_oauth_config_map) }}"
+    roxbox_oauth_config_key: "{{ roxbox_oauth_config.config_key | default(roxbox_default_oauth_config_key) }}"
+    roxbox_oauth_roles: "{{ roxbox_oauth_config.roles | default([]) }}"
+  changed_when: false
+  no_log: true
+
+- name: Cache final StackRox route and CRS name
+  ansible.builtin.set_fact:
+    roxbox_central_route_host: "{{ roxbox_route_host if roxbox_route_host | length > 0 else 'acs.' ~ roxbox_apps_domain }}"
+    roxbox_effective_crs_name: "{{ roxbox_crs_name if roxbox_crs_name | length > 0 else roxbox_cluster_name }}"
+    roxbox_central_endpoint: >-
+      {{
+        roxbox_central_endpoint_override
+        if roxbox_central_endpoint_override | length > 0
+        else 'central.' ~ roxbox_namespace ~ '.svc:443'
+      }}
+  changed_when: false
+
+- name: Build StackRox Central spec
+  ansible.builtin.set_fact:
+    roxbox_central_spec: >-
+      {{
+        roxbox_central_config.spec | default({})
+        | combine({
+            'central': {
+              'exposure': {
+                'route': {
+                  'host': roxbox_central_route_host
+                }
+              },
+              'adminPasswordSecret': {
+                'name': roxbox_admin_secret
+              },
+              'db': {
+                'persistence': {
+                  'persistentVolumeClaim': {
+                    'storageClassName': roxbox_central_db_storage_class
+                  }
+                }
+              }
+            }
+          }, recursive=true)
+        | combine(
+            {
+              'central': {
+                'declarativeConfiguration': {
+                  'configMaps': [
+                    {
+                      'name': roxbox_oauth_config_map
+                    }
+                  ]
+                }
+              }
+            } if roxbox_oauth_enabled else {},
+            recursive=true
+          )
+      }}
+  changed_when: false
+
+- name: Build StackRox Central effective resource
+  ansible.builtin.set_fact:
+    roxbox_central_effective: >-
+      {{
+        roxbox_central_config
+        | combine({
+            'metadata': {
+              'namespace': roxbox_namespace,
+              'name': roxbox_central_name
+            },
+            'spec': roxbox_central_spec
+          }, recursive=true)
+      }}
+  changed_when: false
+
+- name: Build StackRox SecuredCluster spec
+  ansible.builtin.set_fact:
+    roxbox_secured_cluster_spec: >-
+      {{
+        roxbox_secured_cluster_config.spec | default({})
+        | combine({
+            'clusterName': roxbox_cluster_name,
+            'centralEndpoint': roxbox_central_endpoint
+          }, recursive=true)
+      }}
+  changed_when: false
+
+- name: Build StackRox SecuredCluster effective resource
+  ansible.builtin.set_fact:
+    roxbox_secured_cluster_effective: >-
+      {{
+        roxbox_secured_cluster_config
+        | combine({
+            'metadata': {
+              'namespace': roxbox_namespace,
+              'name': roxbox_secured_cluster_name
+            },
+            'spec': roxbox_secured_cluster_spec
+          }, recursive=true)
+      }}
+  changed_when: false
+
+- name: Validate StackRox required inputs
+  ansible.builtin.assert:
+    that:
+      - roxbox_cluster is mapping
+      - roxbox_cluster.clustername is defined
+      - roxbox_cluster.distribution | default('') in ['ocp', 'okd']
+      - roxbox_dns is mapping
+      - roxbox_dns.base_domain is defined
+      - roxbox_kubeconfig | length > 0
+      - roxbox_admin_password_value | length > 0
+      - roxbox_operator_ns | length > 0
+      - roxbox_namespace | length > 0
+      - roxbox_helm_repo_name | length > 0
+      - roxbox_helm_repo_url | length > 0
+      - roxbox_operator_release | length > 0
+      - roxbox_operator_chart | length > 0
+      - roxbox_effective_kube_cli | length > 0
+      - roxbox_central_db_storage_class | length > 0
+      - not roxbox_oauth_enabled or roxbox_oauth_config_map | length > 0
+      - not roxbox_oauth_enabled or roxbox_oauth_config_key | length > 0
+    fail_msg: >-
+      ROXbox add-on needs SNObox cluster/dns inputs, a kubeconfig path and
+      roxbox_overrides.admin_password or roxbox_defaults.admin_password, and it
+      supports SNObox hosts with sno_box.distribution: ocp or okd. Use the
+      addons/roxbox/inventory overlay with the SNObox inventory.
+  changed_when: false
+  no_log: true
+
+- name: Validate StackRox OAuth role mappings
+  ansible.builtin.assert:
+    that:
+      - roxbox_oauth_roles is sequence
+      - item.role_name is defined
+      - item.role_name | length > 0
+      - item.group_name is defined
+      - item.group_name | length > 0
+    fail_msg: "Each roxbox oauth.roles entry needs role_name and group_name."
+  loop: "{{ roxbox_oauth_roles }}"
+  when: roxbox_oauth_enabled
+  changed_when: false

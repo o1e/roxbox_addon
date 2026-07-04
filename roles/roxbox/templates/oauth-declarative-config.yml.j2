@@ -1,0 +1,10 @@
+name: {{ roxbox_oauth_provider_name | to_json }}
+uiEndpoint: {{ (roxbox_central_route_host ~ ':443') | to_json }}
+groups:
+{% for role in roxbox_oauth_roles %}
+  - key: name
+    value: {{ role.group_name | to_json }}
+    role: {{ role.role_name | to_json }}
+{% endfor %}
+openshift:
+  enable: true

@@ -1,0 +1,42 @@
+---
+- name: Check wildcard apps certificate files
+  delegate_to: localhost
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ roxbox_tls.crt_apps | default('') }}"
+    - "{{ roxbox_tls.key_apps | default('') }}"
+  register: roxbox_apps_tls_files
+  changed_when: false
+  when:
+    - roxbox_tls.crt_apps is defined
+    - roxbox_tls.key_apps is defined
+
+- name: Cache wildcard apps certificate availability
+  ansible.builtin.set_fact:
+    roxbox_deploy_apps_tls: >-
+      {{
+        roxbox_apps_tls_files is defined
+        and roxbox_apps_tls_files.results is defined
+        and (roxbox_apps_tls_files.results | length) == 2
+        and roxbox_apps_tls_files.results[0].stat.exists
+        and roxbox_apps_tls_files.results[1].stat.exists
+      }}
+  changed_when: false
+
+- name: Create TLS secret for StackRox Central route
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: central-default-tls-cert
+        namespace: "{{ roxbox_namespace }}"
+      type: kubernetes.io/tls
+      data:
+        tls.crt: "{{ lookup('ansible.builtin.file', roxbox_tls.crt_apps) | b64encode }}"
+        tls.key: "{{ lookup('ansible.builtin.file', roxbox_tls.key_apps) | b64encode }}"
+  when: roxbox_deploy_apps_tls
+  no_log: true

@@ -1,0 +1,3 @@
+---
+- name: Install ROXbox add-on
+  ansible.builtin.import_playbook: 40_roxbox.yml

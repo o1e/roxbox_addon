@@ -1,0 +1,17 @@
+---
+profile: production
+strict: true
+
+exclude_paths:
+  - .ansible/
+  - .git/
+  - collections/
+  - state/
+  - log/
+
+warn_list:
+  - experimental
+  - jinja[spacing]
+  - fqcn[deep]
+
+skip_list: []

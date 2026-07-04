@@ -1,0 +1,114 @@
+---
+# Central CR defaults for the upstream StackRox SNO lab profile.
+# Override per host with roxbox_central_overrides in host_vars/<host>/roxbox.yml.
+
+roxbox_central_defaults:
+  apiVersion: platform.stackrox.io/v1alpha1
+  kind: Central
+  metadata:
+    labels:
+      openshift.io/cluster-monitoring: "true"
+  spec:
+    central:
+      telemetry:
+        enabled: false
+      exposure:
+        route:
+          enabled: true
+          reencrypt:
+            enabled: false
+        loadBalancer:
+          enabled: false
+          port: 443
+        nodePort:
+          enabled: false
+      monitoring:
+        exposeEndpoint: Enabled
+      resources:
+        limits:
+          cpu: "1"
+          memory: 3Gi
+        requests:
+          cpu: 50m
+          memory: 750Mi
+      db:
+        isEnabled: Default
+        persistence:
+          persistentVolumeClaim:
+            claimName: central-db
+            size: 50Gi
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: 250m
+            memory: 2Gi
+
+    egress:
+      connectivityPolicy: Online
+
+    scannerV4:
+      scannerComponent: Enabled
+      db:
+        persistence:
+          persistentVolumeClaim:
+            claimName: scanner-v4-db
+            size: 50Gi
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: 200m
+            memory: 3Gi
+      indexer:
+        resources:
+          limits:
+            cpu: "1"
+            memory: 2Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        scaling:
+          autoScaling: Enabled
+          maxReplicas: 2
+          minReplicas: 1
+      matcher:
+        resources:
+          limits:
+            cpu: "1"
+            memory: 2Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        scaling:
+          autoScaling: Disabled
+          maxReplicas: 1
+          minReplicas: 1
+          replicas: 1
+
+    scanner:
+      scannerComponent: Enabled
+      monitoring:
+        exposeEndpoint: Enabled
+      analyzer:
+        resources:
+          limits:
+            cpu: "1"
+            memory: 1500Mi
+          requests:
+            cpu: 50m
+            memory: 250Mi
+        scaling:
+          autoScaling: Enabled
+          maxReplicas: 2
+          minReplicas: 1
+      db:
+        resources:
+          limits:
+            cpu: "2"
+            memory: 3Gi
+          requests:
+            cpu: 50m
+            memory: 200Mi

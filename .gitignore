@@ -1,0 +1,7 @@
+.ansible/
+.cache/
+.galaxy/
+collections/
+log/
+state/
+*.retry

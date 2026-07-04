@@ -1,0 +1,48 @@
+---
+# Role-local input contract. The playbook maps SNObox inventory into these
+# variables; the role does not read project-global SNObox variables directly.
+
+roxbox_cluster: {}
+roxbox_dns: {}
+roxbox_kubeconfig: ""
+roxbox_kube_cli: ""
+roxbox_tls: {}
+roxbox_lvms: {}
+roxbox_config: {}
+roxbox_central_config:
+  apiVersion: platform.stackrox.io/v1alpha1
+  kind: Central
+  metadata:
+    labels:
+      openshift.io/cluster-monitoring: "true"
+  spec: {}
+roxbox_secured_cluster_config:
+  apiVersion: platform.stackrox.io/v1alpha1
+  kind: SecuredCluster
+  metadata:
+    labels:
+      openshift.io/cluster-monitoring: "true"
+  spec: {}
+
+# Role-owned behavior defaults.
+roxbox_default_operator_namespace: stackrox-operator-system
+roxbox_default_namespace: stackrox
+roxbox_default_helm_repo_name: stackrox
+roxbox_default_helm_repo_url: https://raw.githubusercontent.com/stackrox/helm-charts/main/opensource/
+roxbox_default_operator_release: stackrox-operator
+roxbox_default_operator_chart: stackrox/stackrox-operator
+roxbox_default_operator_chart_version: ""
+roxbox_default_central_name: stackrox-central-services
+roxbox_default_secured_cluster_name: stackrox-secured-cluster-services
+roxbox_default_admin_secret: admin-info
+roxbox_default_central_db_storage_class: lvms-vg-lvms
+roxbox_default_admin_user: admin
+roxbox_default_oauth_provider_name: OpenShift
+roxbox_default_oauth_config_map: roxbox-declarative-config
+roxbox_default_oauth_config_key: auth-provider-openshift-oauth.yaml
+roxbox_default_expected_crds:
+  - centrals.platform.stackrox.io
+  - securedclusters.platform.stackrox.io
+roxbox_default_kube_cli: kubectl
+roxbox_wait_retries: 60
+roxbox_wait_delay: 10

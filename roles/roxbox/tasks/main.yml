@@ -1,0 +1,32 @@
+---
+- name: Validate StackRox inputs
+  ansible.builtin.import_tasks: roxbox_validate.yml
+  tags:
+    - roxbox_validate
+
+- name: Install upstream StackRox operator
+  ansible.builtin.import_tasks: roxbox_operator.yml
+  tags:
+    - roxbox_operator
+
+- name: Configure StackRox certificates
+  ansible.builtin.import_tasks: roxbox_cert.yml
+  tags:
+    - roxbox_cert
+
+- name: Configure StackRox declarative OAuth
+  ansible.builtin.import_tasks: roxbox_oauth.yml
+  when: roxbox_oauth_enabled
+  tags:
+    - roxbox_oauth
+
+- name: Install StackRox Central
+  ansible.builtin.import_tasks: roxbox_central.yml
+  tags:
+    - roxbox_central
+
+- name: Install StackRox secured cluster services
+  ansible.builtin.import_tasks: roxbox_secured.yml
+  when: roxbox_secured_enabled
+  tags:
+    - roxbox_secured

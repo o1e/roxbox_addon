@@ -1,0 +1,86 @@
+---
+- name: Wait for StackRox Central API
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ roxbox_central_route_host }}/v1/ping"
+    method: GET
+    validate_certs: false
+    status_code:
+      - 200
+  register: roxbox_central_ping
+  until: roxbox_central_ping.status == 200
+  retries: 30
+  delay: 20
+  changed_when: false
+  no_log: true
+
+- name: Inspect StackRox SecuredCluster
+  delegate_to: localhost
+  kubernetes.core.k8s_info:
+    api_version: "{{ roxbox_secured_cluster_effective.apiVersion }}"
+    kind: "{{ roxbox_secured_cluster_effective.kind }}"
+    namespace: "{{ roxbox_namespace }}"
+    name: "{{ roxbox_secured_cluster_name }}"
+  register: roxbox_existing_secured_cluster
+  changed_when: false
+
+- name: Cache StackRox SecuredCluster existence
+  ansible.builtin.set_fact:
+    roxbox_secured_cluster_exists: "{{ (roxbox_existing_secured_cluster.resources | default([]) | length) > 0 }}"
+  changed_when: false
+
+- name: Generate StackRox Cluster Registration Secret
+  delegate_to: localhost
+  ansible.builtin.command:
+    argv:
+      - "{{ roxbox_effective_kube_cli }}"
+      - --kubeconfig
+      - "{{ roxbox_kubeconfig }}"
+      - -n
+      - "{{ roxbox_namespace }}"
+      - exec
+      - -i
+      - deploy/central
+      - --
+      - bash
+      - -c
+      - ROX_ADMIN_PASSWORD=$(cat) roxctl --insecure-skip-tls-verify central crs generate "$1" -o -
+      - --
+      - "{{ roxbox_effective_crs_name }}"
+    stdin: "{{ roxbox_admin_password_value }}"
+  register: roxbox_crs_create
+  changed_when: false
+  when: not roxbox_secured_cluster_exists
+  no_log: true
+
+- name: Parse StackRox Cluster Registration Secret YAML
+  ansible.builtin.set_fact:
+    roxbox_crs_docs: "{{ roxbox_crs_create.stdout | from_yaml_all | reject('equalto', none) | list }}"
+  changed_when: false
+  when: not roxbox_secured_cluster_exists
+  no_log: true
+
+- name: Apply StackRox Cluster Registration Secret objects
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    namespace: "{{ roxbox_namespace }}"
+    state: present
+    definition: "{{ item }}"
+  loop: "{{ roxbox_crs_docs }}"
+  changed_when: false
+  when: not roxbox_secured_cluster_exists
+  no_log: true
+
+- name: Create StackRox SecuredCluster
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: "{{ roxbox_secured_cluster_effective.apiVersion }}"
+      kind: "{{ roxbox_secured_cluster_effective.kind }}"
+      metadata: "{{ roxbox_secured_cluster_effective.metadata }}"
+      spec: "{{ roxbox_secured_cluster_effective.spec }}"
+  register: roxbox_secured_apply
+  retries: 5
+  delay: 15
+  until: roxbox_secured_apply is succeeded

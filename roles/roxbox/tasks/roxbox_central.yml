@@ -1,0 +1,29 @@
+---
+- name: Create StackRox Central admin secret
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: "{{ roxbox_admin_secret }}"
+        namespace: "{{ roxbox_namespace }}"
+      type: Opaque
+      stringData:
+        password: "{{ roxbox_admin_password_value }}"
+  no_log: true
+
+- name: Create StackRox Central
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: "{{ roxbox_central_effective.apiVersion }}"
+      kind: "{{ roxbox_central_effective.kind }}"
+      metadata: "{{ roxbox_central_effective.metadata }}"
+      spec: "{{ roxbox_central_effective.spec }}"
+  register: roxbox_central_apply
+  retries: 5
+  delay: 15
+  until: roxbox_central_apply is succeeded

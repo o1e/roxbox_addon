@@ -1,0 +1,54 @@
+---
+# ROXbox defaults for the local SNObox inventory overlay.
+# This is intentionally opinionated for a preconfigured lab box. Host-specific
+# roxbox_overrides may exist, but are not required for the default workflow.
+
+roxbox_defaults:
+  admin_user: admin
+  admin_password: ChangeMe
+
+  # Empty values are derived from SNObox:
+  # - route_host -> acs.<sno_dns.apps_domain>
+  # - central_db_storage_class -> sno_lvms.storageclass_name or role fallback
+  route_host: ""
+  central_db_storage_class: ""
+
+  operator:
+    namespace: stackrox-operator-system
+    helm_repo_name: stackrox
+    helm_repo_url: https://raw.githubusercontent.com/stackrox/helm-charts/main/opensource/
+    release: stackrox-operator
+    chart: stackrox/stackrox-operator
+    # This add-on uses the upstream stackrox-operator Helm chart and supports
+    # the upstream operator path from StackRox 4.11 onward. For release testing,
+    # pin the operator Helm chart version here, for example:
+    #
+    # chart_version: 74.11.0
+    #
+    # Leave empty to consume the latest chart from the upstream community repo.
+    # Unlike the RHACS OperatorHub flow, upstream StackRox does not use OLM
+    # channels or startingCSV pins; the chart version is the release selector.
+    chart_version: ""
+    wait: true
+
+  stackrox:
+    namespace: stackrox
+    central_name: stackrox-central-services
+    secured_cluster_name: stackrox-secured-cluster-services
+    admin_secret: admin-info
+    enable_scanner_v4: true
+    kube_cli: kubectl
+
+  secured_cluster:
+    enabled: true
+    crs_name: ""
+    central_endpoint: ""
+
+  oauth:
+    enabled: true
+    provider_name: OpenShift OAuth
+    config_map: roxbox-declarative-config
+    config_key: auth-provider-openshift-oauth.yaml
+    roles:
+      - role_name: Admin
+        group_name: admin
