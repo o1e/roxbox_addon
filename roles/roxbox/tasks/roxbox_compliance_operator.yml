@@ -1,0 +1,159 @@
+---
+- name: Read OKD global pull secret for Compliance Operator catalog access
+  delegate_to: localhost
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    name: pull-secret
+    namespace: openshift-config
+  register: roxbox_compliance_global_pull_secret
+  changed_when: false
+  no_log: true
+  when:
+    - roxbox_cluster.distribution == 'okd'
+    - roxbox_compliance_catalog_source in ['redhat-operators', 'certified-operators']
+    - roxbox_compliance_catalog_namespace == 'openshift-marketplace'
+
+- name: Validate OKD pull secret for Compliance Operator catalog access
+  ansible.builtin.assert:
+    that:
+      - roxbox_compliance_global_pull_secret.resources | length == 1
+      - >-
+        'registry.redhat.io' in (
+          (
+            roxbox_compliance_global_pull_secret.resources[0].data['.dockerconfigjson']
+            | b64decode
+            | from_json
+          ).auths.keys()
+        )
+    fail_msg: >-
+      ROXbox Compliance Operator installation uses a Red Hat Operator catalog
+      on OKD. Provide registry.redhat.io credentials in the cluster global pull
+      secret, or override roxbox compliance_operator.catalog_source and
+      catalog_namespace to a catalog that provides compliance-operator.
+  changed_when: false
+  no_log: true
+  when:
+    - roxbox_cluster.distribution == 'okd'
+    - roxbox_compliance_catalog_source in ['redhat-operators', 'certified-operators']
+    - roxbox_compliance_catalog_namespace == 'openshift-marketplace'
+
+- name: Enable OperatorHub default sources for OKD Compliance Operator
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: config.openshift.io/v1
+      kind: OperatorHub
+      metadata:
+        name: cluster
+      spec:
+        disableAllDefaultSources: false
+  when:
+    - roxbox_cluster.distribution == 'okd'
+    - roxbox_compliance_catalog_source in ['redhat-operators', 'certified-operators']
+    - roxbox_compliance_catalog_namespace == 'openshift-marketplace'
+
+- name: Read Compliance Operator package manifest
+  delegate_to: localhost
+  kubernetes.core.k8s_info:
+    api_version: packages.operators.coreos.com/v1
+    kind: PackageManifest
+    name: "{{ roxbox_compliance_package }}"
+    namespace: default
+  register: roxbox_compliance_packagemanifest
+  until: >-
+    roxbox_compliance_packagemanifest.resources
+    | selectattr('status.catalogSource', 'equalto', roxbox_compliance_catalog_source)
+    | selectattr('status.catalogSourceNamespace', 'equalto', roxbox_compliance_catalog_namespace)
+    | list
+    | length > 0
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: Use Compliance Operator package default channel
+  ansible.builtin.set_fact:
+    roxbox_compliance_channel: >-
+      {{
+        roxbox_compliance_packagemanifest.resources
+        | selectattr('status.catalogSource', 'equalto', roxbox_compliance_catalog_source)
+        | selectattr('status.catalogSourceNamespace', 'equalto', roxbox_compliance_catalog_namespace)
+        | selectattr('status.defaultChannel', 'defined')
+        | map(attribute='status.defaultChannel')
+        | first
+        | default('', true)
+      }}
+  changed_when: false
+  when:
+    - roxbox_compliance_channel | length == 0
+
+- name: Validate Compliance Operator package default channel
+  ansible.builtin.assert:
+    that:
+      - roxbox_compliance_channel | length > 0
+    fail_msg: >-
+      Could not determine a default channel for {{ roxbox_compliance_package }}
+      from {{ roxbox_compliance_catalog_source }}/{{ roxbox_compliance_catalog_namespace }}.
+      Configure roxbox compliance_operator.channel explicitly or choose another
+      catalog.
+  changed_when: false
+
+- name: Ensure Compliance Operator namespace exists
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ roxbox_compliance_operator_namespace }}"
+        labels:
+          openshift.io/cluster-monitoring: "true"
+
+- name: Ensure Compliance OperatorGroup exists
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: operators.coreos.com/v1
+      kind: OperatorGroup
+      metadata:
+        name: "{{ roxbox_compliance_operatorgroup }}"
+        namespace: "{{ roxbox_compliance_operator_namespace }}"
+      spec:
+        targetNamespaces: "{{ roxbox_compliance_target_namespaces }}"
+
+- name: Subscribe to Compliance Operator
+  delegate_to: localhost
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: operators.coreos.com/v1alpha1
+      kind: Subscription
+      metadata:
+        name: "{{ roxbox_compliance_subscription }}"
+        namespace: "{{ roxbox_compliance_operator_namespace }}"
+      spec:
+        channel: "{{ roxbox_compliance_channel }}"
+        installPlanApproval: "{{ roxbox_compliance_install_plan_approval }}"
+        name: "{{ roxbox_compliance_package }}"
+        source: "{{ roxbox_compliance_catalog_source }}"
+        sourceNamespace: "{{ roxbox_compliance_catalog_namespace }}"
+
+- name: Wait until Compliance Operator CSV is Succeeded
+  delegate_to: localhost
+  kubernetes.core.k8s_info:
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+    namespace: "{{ roxbox_compliance_operator_namespace }}"
+  register: roxbox_compliance_csv
+  until: >
+    roxbox_compliance_csv.resources
+    | selectattr('spec.displayName', 'search', 'Compliance Operator')
+    | selectattr('status.phase', 'equalto', 'Succeeded')
+    | list
+    | length > 0
+  retries: 45
+  delay: 20
+  changed_when: false

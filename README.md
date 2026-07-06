@@ -42,6 +42,7 @@ The add-on owns:
 - StackRox `Central` custom resource
 - optional StackRox `SecuredCluster` custom resource
 - optional declarative OpenShift OAuth configuration
+- optional StackRox Compliance report schedule
 
 SNObox owns:
 
@@ -97,12 +98,31 @@ roxbox_defaults:
     chart_version: ""
   oauth:
     enabled: true
+  compliance_reports:
+    enabled: true
+    profiles:
+      - ocp4-bsi
+      - ocp4-bsi-node
+      - ocp4-cis
+      - ocp4-cis-node
+    schedule:
+      interval_type: DAILY
+      hour: 6
+      minute: 0
 ```
 
 Host overrides use `roxbox_overrides` in the SNObox checkout:
 
 ```text
 addons/roxbox/inventory/host_vars/<host>/roxbox.yml
+```
+
+Start from the example overlay when a host needs overrides:
+
+```bash
+mkdir -p addons/roxbox/inventory/host_vars/<host>
+cp addons/roxbox/repo/inventory/host_vars/snobox1_example/roxbox.yml \
+  addons/roxbox/inventory/host_vars/<host>/roxbox.yml
 ```
 
 Example:
@@ -112,6 +132,16 @@ roxbox_overrides:
   central_db_storage_class: lvms-vg-lvms
   stackrox:
     kube_cli: oc
+```
+
+Enable the Compliance report schedule after StackRox has synced the requested
+profiles. The add-on installs the OpenShift Compliance Operator automatically
+when compliance reports are enabled:
+
+```yaml
+roxbox_overrides:
+  compliance_reports:
+    enabled: true
 ```
 
 Pin the upstream operator chart by setting `chart_version`:
@@ -181,6 +211,8 @@ KUBECONFIG=./state/<cluster>/ocp/auth/kubeconfig \
 - `roxbox_central`
 - `roxbox_secured`
 - `roxbox_oauth`
+- `roxbox_compliance_operator`
+- `roxbox_compliance_reports`
 
 ## Validation
 
