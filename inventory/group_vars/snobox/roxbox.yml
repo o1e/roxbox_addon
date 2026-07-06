@@ -52,3 +52,37 @@ roxbox_defaults:
     roles:
       - role_name: Admin
         group_name: admin
+
+  compliance_operator:
+    # Defaults to enabled when compliance_reports.enabled is true. Set this
+    # explicitly when installing only the OpenShift Compliance Operator.
+    enabled: null
+    namespace: openshift-compliance
+    operatorgroup: compliance-operator-group
+    subscription: compliance-operator
+    package: compliance-operator
+    catalog_source: redhat-operators
+    catalog_namespace: openshift-marketplace
+    channel: ""
+    install_plan_approval: Automatic
+
+  compliance_reports:
+    # Requires synced StackRox compliance profiles. Enabling this also installs
+    # the OpenShift Compliance Operator unless compliance_operator.enabled is
+    # set explicitly.
+    enabled: true
+    scan_name: roxbox-compliance-report
+    description: SNObox compliance report schedule
+    profiles:
+      - ocp4-bsi
+      - ocp4-bsi-node
+      - ocp4-cis
+      - ocp4-cis-node
+    schedule:
+      interval_type: DAILY
+      hour: 6
+      minute: 0
+    clusters: []
+    wait_for_profiles: true
+    wait_retries: 45
+    wait_delay: 20

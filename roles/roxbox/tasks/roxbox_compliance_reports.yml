@@ -1,0 +1,282 @@
+---
+- name: Read StackRox clusters
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ roxbox_central_route_host }}/v1/clusters"
+    method: GET
+    user: "{{ roxbox_admin_user }}"
+    password: "{{ roxbox_admin_password_value }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code:
+      - 200
+  register: roxbox_compliance_clusters_response
+  changed_when: false
+  no_log: true
+
+- name: Cache StackRox selected compliance cluster IDs
+  vars:
+    _configured_clusters: "{{ roxbox_compliance_reports_clusters | default([]) }}"
+  ansible.builtin.set_fact:
+    roxbox_compliance_cluster_ids: >-
+      {{
+        (
+          roxbox_compliance_clusters_response.json.clusters | default([])
+          | map(attribute='id')
+          | list
+        )
+        if _configured_clusters | length == 0
+        else (
+          roxbox_compliance_clusters_response.json.clusters | default([])
+          | selectattr('id', 'in', _configured_clusters)
+          | map(attribute='id')
+          | list
+        )
+        + (
+          roxbox_compliance_clusters_response.json.clusters | default([])
+          | selectattr('name', 'in', _configured_clusters)
+          | map(attribute='id')
+          | list
+        )
+        | unique
+        | list
+      }}
+  changed_when: false
+  no_log: true
+
+- name: Validate StackRox compliance cluster selection
+  ansible.builtin.assert:
+    that:
+      - roxbox_compliance_cluster_ids | length > 0
+    fail_msg: >-
+      No StackRox clusters matched roxbox compliance_reports.clusters. Leave the
+      list empty to target all registered clusters, or configure cluster IDs or
+      names known to Central.
+  changed_when: false
+
+- name: Build StackRox compliance profile summary URL
+  ansible.builtin.set_fact:
+    roxbox_compliance_profile_summary_url: >-
+      https://{{ roxbox_central_route_host }}/v2/compliance/profiles/summary?clusterIds={{
+      roxbox_compliance_cluster_ids | join('&clusterIds=') }}&pagination.limit=500
+  changed_when: false
+
+- name: Wait for StackRox compliance profiles
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "{{ roxbox_compliance_profile_summary_url }}"
+    method: GET
+    user: "{{ roxbox_admin_user }}"
+    password: "{{ roxbox_admin_password_value }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code:
+      - 200
+  register: roxbox_compliance_profiles_response
+  until: >-
+    not roxbox_compliance_reports_wait_for_profiles
+    or (
+      roxbox_compliance_reports_profiles
+    | difference(
+        roxbox_compliance_profiles_response.json.profiles
+        | default([])
+        | map(attribute='name')
+        | list
+      )
+    | length == 0
+    )
+  retries: "{{ roxbox_compliance_reports_wait_retries if roxbox_compliance_reports_wait_for_profiles else 1 }}"
+  delay: "{{ roxbox_compliance_reports_wait_delay if roxbox_compliance_reports_wait_for_profiles else 0 }}"
+  changed_when: false
+
+- name: Cache StackRox missing compliance profiles
+  ansible.builtin.set_fact:
+    roxbox_compliance_missing_profiles: >-
+      {{
+        roxbox_compliance_reports_profiles
+        | difference(
+            roxbox_compliance_profiles_response.json.profiles
+            | default([])
+            | map(attribute='name')
+            | list
+          )
+      }}
+  changed_when: false
+
+- name: Validate StackRox compliance profiles are available
+  ansible.builtin.assert:
+    that:
+      - roxbox_compliance_missing_profiles | length == 0
+    fail_msg: >-
+      StackRox Central does not expose the requested compliance profiles yet:
+      {{ roxbox_compliance_missing_profiles }}. Verify that the OpenShift
+      Compliance Operator is installed, scans have synced, and the profiles are
+      available in Central.
+  changed_when: false
+
+- name: Build StackRox compliance report schedule
+  ansible.builtin.set_fact:
+    roxbox_compliance_report_schedule: >-
+      {{
+        {
+          'intervalType': roxbox_compliance_reports_schedule.interval_type | default('DAILY'),
+          'hour': roxbox_compliance_reports_schedule.hour | default(6) | int,
+          'minute': roxbox_compliance_reports_schedule.minute | default(0) | int
+        }
+        | combine(
+            {
+              'daysOfWeek': {
+                'days': roxbox_compliance_reports_schedule.days_of_week | default([])
+              }
+            }
+            if roxbox_compliance_reports_schedule.days_of_week is defined
+            else {},
+            recursive=true
+          )
+        | combine(
+            {
+              'daysOfMonth': {
+                'days': roxbox_compliance_reports_schedule.days_of_month | default([])
+              }
+            }
+            if roxbox_compliance_reports_schedule.days_of_month is defined
+            else {},
+            recursive=true
+          )
+      }}
+  changed_when: false
+
+- name: Build StackRox compliance report payload
+  ansible.builtin.set_fact:
+    roxbox_compliance_report_payload:
+      scanName: "{{ roxbox_compliance_reports_scan_name }}"
+      clusters: "{{ roxbox_compliance_cluster_ids }}"
+      scanConfig:
+        oneTimeScan: false
+        profiles: "{{ roxbox_compliance_reports_profiles }}"
+        description: "{{ roxbox_compliance_reports_description }}"
+        scanSchedule: "{{ roxbox_compliance_report_schedule }}"
+  changed_when: false
+  no_log: true
+
+- name: Read StackRox compliance scan configurations
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ roxbox_central_route_host }}/v2/compliance/scan/configurations?pagination.limit=500"
+    method: GET
+    user: "{{ roxbox_admin_user }}"
+    password: "{{ roxbox_admin_password_value }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code:
+      - 200
+  register: roxbox_compliance_configs_response
+  changed_when: false
+  no_log: true
+
+- name: Cache StackRox existing compliance report configuration
+  ansible.builtin.set_fact:
+    roxbox_existing_compliance_report_config: >-
+      {{
+        roxbox_compliance_configs_response.json.configurations
+        | default([])
+        | selectattr('scanName', 'equalto', roxbox_compliance_reports_scan_name)
+        | first
+        | default({}, true)
+      }}
+  changed_when: false
+  no_log: true
+
+- name: Cache StackRox compliance report update need
+  ansible.builtin.set_fact:
+    roxbox_compliance_report_needs_update: >-
+      {{
+        roxbox_existing_compliance_report_config | length == 0
+        or (
+          roxbox_existing_compliance_report_config.scanConfig.profiles | default([]) | sort
+          != roxbox_compliance_reports_profiles | sort
+        )
+        or (
+          roxbox_existing_compliance_report_config.clusterStatus | default([])
+          | map(attribute='clusterId')
+          | list
+          | sort
+          != roxbox_compliance_cluster_ids | sort
+        )
+        or (
+          roxbox_existing_compliance_report_config.scanConfig.description | default('')
+          != roxbox_compliance_reports_description
+        )
+        or (
+          roxbox_existing_compliance_report_config.scanConfig.scanSchedule | default({})
+          != roxbox_compliance_report_schedule
+        )
+      }}
+  changed_when: false
+  no_log: true
+
+- name: Create StackRox compliance report schedule
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ roxbox_central_route_host }}/v2/compliance/scan/configurations"
+    method: POST
+    body_format: json
+    body: "{{ roxbox_compliance_report_payload }}"
+    user: "{{ roxbox_admin_user }}"
+    password: "{{ roxbox_admin_password_value }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code:
+      - 200
+  register: roxbox_compliance_report_create
+  when:
+    - roxbox_existing_compliance_report_config | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Update StackRox compliance report schedule
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ roxbox_central_route_host }}/v2/compliance/scan/configurations/{{ roxbox_existing_compliance_report_config.id }}"
+    method: PUT
+    body_format: json
+    body: "{{ roxbox_compliance_report_payload | combine({'id': roxbox_existing_compliance_report_config.id}) }}"
+    user: "{{ roxbox_admin_user }}"
+    password: "{{ roxbox_admin_password_value }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code:
+      - 200
+  register: roxbox_compliance_report_update
+  when:
+    - roxbox_existing_compliance_report_config | length > 0
+    - roxbox_compliance_report_needs_update | bool
+  changed_when: true
+  no_log: true
+
+- name: Cache StackRox compliance report configuration ID
+  ansible.builtin.set_fact:
+    roxbox_compliance_report_config_id: >-
+      {{
+        roxbox_compliance_report_create.json.id
+        | default(roxbox_existing_compliance_report_config.id | default('', true), true)
+      }}
+  changed_when: false
+  no_log: true
+
+- name: Trigger StackRox compliance scan once
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ roxbox_central_route_host }}/v2/compliance/scan/configurations/{{ roxbox_compliance_report_config_id }}/run"
+    method: POST
+    user: "{{ roxbox_admin_user }}"
+    password: "{{ roxbox_admin_password_value }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code:
+      - 200
+  when:
+    - roxbox_compliance_report_config_id | length > 0
+    - roxbox_compliance_report_create is changed or roxbox_compliance_report_update is changed
+  changed_when: true
+  no_log: true

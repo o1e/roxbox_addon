@@ -4,6 +4,8 @@ set -euo pipefail
 STACKROX_NS="${STACKROX_NS:-stackrox}"
 OPERATOR_NS="${OPERATOR_NS:-stackrox-operator-system}"
 OPERATOR_RELEASE="${OPERATOR_RELEASE:-stackrox-operator}"
+DELETE_COMPLIANCE_OPERATOR="${DELETE_COMPLIANCE_OPERATOR:-true}"
+COMPLIANCE_NS="${COMPLIANCE_NS:-openshift-compliance}"
 SNOBOX_ROOT="${SNOBOX_ROOT:-$(pwd)}"
 
 discover_kubeconfig() {
@@ -124,5 +126,23 @@ done < <(
     -o jsonpath='{range .items[?(@.spec.claimRef.namespace=="'"$STACKROX_NS"'")]}{.metadata.name}{"\n"}{end}' \
     2>/dev/null || true
 )
+
+if [[ "$DELETE_COMPLIANCE_OPERATOR" == "true" ]]; then
+  echo "Deleting Compliance Operator namespace $COMPLIANCE_NS..."
+  oc_cmd delete ns "$COMPLIANCE_NS" --ignore-not-found || true
+
+  echo "Waiting for Compliance Operator namespace to disappear..."
+  for i in $(seq 1 60); do
+    if ! oc_cmd get ns "$COMPLIANCE_NS" >/dev/null 2>&1; then
+      echo "Namespace $COMPLIANCE_NS deleted"
+      break
+    fi
+
+    echo "Waiting for namespace $COMPLIANCE_NS..."
+    sleep 5
+  done
+else
+  echo "Skipping Compliance Operator cleanup because DELETE_COMPLIANCE_OPERATOR=false"
+fi
 
 echo "Done."

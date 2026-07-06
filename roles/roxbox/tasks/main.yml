@@ -30,3 +30,15 @@
   when: roxbox_secured_enabled
   tags:
     - roxbox_secured
+
+- name: Install OpenShift Compliance Operator for StackRox reports
+  ansible.builtin.import_tasks: roxbox_compliance_operator.yml
+  when: roxbox_compliance_operator_enabled
+  tags:
+    - roxbox_compliance_operator
+
+- name: Configure StackRox compliance report schedule
+  ansible.builtin.import_tasks: roxbox_compliance_reports.yml
+  when: roxbox_compliance_reports_enabled
+  tags:
+    - roxbox_compliance_reports

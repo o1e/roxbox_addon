@@ -5,6 +5,8 @@
     roxbox_stackrox_config: "{{ roxbox_config.stackrox | default({}) }}"
     roxbox_secured_config: "{{ roxbox_config.secured_cluster | default({}) }}"
     roxbox_oauth_config: "{{ roxbox_config.oauth | default({}) }}"
+    roxbox_compliance_operator_config: "{{ roxbox_config.compliance_operator | default({}) }}"
+    roxbox_compliance_reports_config: "{{ roxbox_config.compliance_reports | default({}) }}"
     roxbox_apps_domain: "{{ roxbox_dns.apps_domain | default('apps.' ~ roxbox_cluster.clustername ~ '.' ~ roxbox_dns.base_domain) }}"
   changed_when: false
 
@@ -44,6 +46,34 @@
     roxbox_oauth_config_map: "{{ roxbox_oauth_config.config_map | default(roxbox_default_oauth_config_map) }}"
     roxbox_oauth_config_key: "{{ roxbox_oauth_config.config_key | default(roxbox_default_oauth_config_key) }}"
     roxbox_oauth_roles: "{{ roxbox_oauth_config.roles | default([]) }}"
+    roxbox_compliance_operator_enabled: >-
+      {{
+        roxbox_compliance_operator_config.enabled
+        | default(roxbox_compliance_reports_config.enabled | default(false), true)
+        | bool
+      }}
+    roxbox_compliance_operator_namespace: "{{ roxbox_compliance_operator_config.namespace | default('openshift-compliance') }}"
+    roxbox_compliance_operatorgroup: "{{ roxbox_compliance_operator_config.operatorgroup | default('compliance-operator-group') }}"
+    roxbox_compliance_subscription: "{{ roxbox_compliance_operator_config.subscription | default('compliance-operator') }}"
+    roxbox_compliance_package: "{{ roxbox_compliance_operator_config.package | default('compliance-operator') }}"
+    roxbox_compliance_catalog_source: "{{ roxbox_compliance_operator_config.catalog_source | default('redhat-operators') }}"
+    roxbox_compliance_catalog_namespace: "{{ roxbox_compliance_operator_config.catalog_namespace | default('openshift-marketplace') }}"
+    roxbox_compliance_channel: "{{ roxbox_compliance_operator_config.channel | default('', true) }}"
+    roxbox_compliance_install_plan_approval: "{{ roxbox_compliance_operator_config.install_plan_approval | default('Automatic') }}"
+    roxbox_compliance_target_namespaces: >-
+      {{
+        roxbox_compliance_operator_config.target_namespaces
+        | default([roxbox_compliance_operator_config.namespace | default('openshift-compliance')])
+      }}
+    roxbox_compliance_reports_enabled: "{{ roxbox_compliance_reports_config.enabled | default(false) | bool }}"
+    roxbox_compliance_reports_scan_name: "{{ roxbox_compliance_reports_config.scan_name | default('roxbox-compliance-report') }}"
+    roxbox_compliance_reports_description: "{{ roxbox_compliance_reports_config.description | default('SNObox compliance report schedule') }}"
+    roxbox_compliance_reports_profiles: "{{ roxbox_compliance_reports_config.profiles | default([]) }}"
+    roxbox_compliance_reports_clusters: "{{ roxbox_compliance_reports_config.clusters | default([]) }}"
+    roxbox_compliance_reports_schedule: "{{ roxbox_compliance_reports_config.schedule | default({}) }}"
+    roxbox_compliance_reports_wait_for_profiles: "{{ roxbox_compliance_reports_config.wait_for_profiles | default(true) | bool }}"
+    roxbox_compliance_reports_wait_retries: "{{ roxbox_compliance_reports_config.wait_retries | default(45) | int }}"
+    roxbox_compliance_reports_wait_delay: "{{ roxbox_compliance_reports_config.wait_delay | default(20) | int }}"
   changed_when: false
   no_log: true
 
@@ -162,6 +192,26 @@
       - roxbox_central_db_storage_class | length > 0
       - not roxbox_oauth_enabled or roxbox_oauth_config_map | length > 0
       - not roxbox_oauth_enabled or roxbox_oauth_config_key | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_operator_namespace | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_operatorgroup | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_subscription | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_package | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_catalog_source | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_catalog_namespace | length > 0
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_install_plan_approval in ['Automatic', 'Manual']
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_target_namespaces is sequence
+      - not roxbox_compliance_operator_enabled or roxbox_compliance_target_namespaces | length > 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_scan_name | length > 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_profiles is sequence
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_profiles | length > 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_clusters is sequence
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_wait_retries | int > 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_wait_delay | int > 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_schedule.interval_type | default('DAILY') in ['DAILY', 'WEEKLY', 'MONTHLY']
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_schedule.hour | default(6) | int >= 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_schedule.hour | default(6) | int <= 23
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_schedule.minute | default(0) | int >= 0
+      - not roxbox_compliance_reports_enabled or roxbox_compliance_reports_schedule.minute | default(0) | int <= 59
     fail_msg: >-
       ROXbox add-on needs SNObox cluster/dns inputs, a kubeconfig path and
       roxbox_overrides.admin_password or roxbox_defaults.admin_password, and it
@@ -169,6 +219,16 @@
       addons/roxbox/inventory overlay with the SNObox inventory.
   changed_when: false
   no_log: true
+
+- name: Validate StackRox compliance report profiles
+  ansible.builtin.assert:
+    that:
+      - item is string
+      - item | length > 0
+    fail_msg: "Each roxbox compliance_reports.profiles entry must be a non-empty profile name."
+  loop: "{{ roxbox_compliance_reports_profiles }}"
+  when: roxbox_compliance_reports_enabled
+  changed_when: false
 
 - name: Validate StackRox OAuth role mappings
   ansible.builtin.assert:
