@@ -73,6 +73,46 @@ remove_stackrox_finalizers() {
   done
 }
 
+remove_compliance_finalizers() {
+  local namespace="$1"
+  local resource
+  local name
+
+  if ! oc_cmd get ns "$namespace" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  for resource in \
+    compliancescans.compliance.openshift.io \
+    compliancesuites.compliance.openshift.io \
+    profilebundles.compliance.openshift.io \
+    scanbindings.compliance.openshift.io \
+    tailoredprofiles.compliance.openshift.io; do
+    while IFS= read -r name; do
+      [[ -z "$name" ]] && continue
+      oc_cmd patch "$name" -n "$namespace" --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+    done < <(oc_cmd get "$resource" -n "$namespace" -o name 2>/dev/null || true)
+  done
+}
+
+delete_compliance_resources() {
+  local namespace="$1"
+  local resource
+
+  if ! oc_cmd get ns "$namespace" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  for resource in \
+    compliancescans.compliance.openshift.io \
+    compliancesuites.compliance.openshift.io \
+    profilebundles.compliance.openshift.io \
+    scanbindings.compliance.openshift.io \
+    tailoredprofiles.compliance.openshift.io; do
+    oc_cmd delete "$resource" --all -n "$namespace" --ignore-not-found --wait=false || true
+  done
+}
+
 echo "Using kubeconfig: $KUBECONFIG"
 
 echo "Deleting StackRox CRs from namespace $STACKROX_NS..."
@@ -128,6 +168,12 @@ done < <(
 )
 
 if [[ "$DELETE_COMPLIANCE_OPERATOR" == "true" ]]; then
+  echo "Removing Compliance Operator CR finalizers if needed..."
+  remove_compliance_finalizers "$COMPLIANCE_NS"
+
+  echo "Deleting Compliance Operator custom resources..."
+  delete_compliance_resources "$COMPLIANCE_NS"
+
   echo "Deleting Compliance Operator namespace $COMPLIANCE_NS..."
   oc_cmd delete ns "$COMPLIANCE_NS" --ignore-not-found || true
 
@@ -136,6 +182,12 @@ if [[ "$DELETE_COMPLIANCE_OPERATOR" == "true" ]]; then
     if ! oc_cmd get ns "$COMPLIANCE_NS" >/dev/null 2>&1; then
       echo "Namespace $COMPLIANCE_NS deleted"
       break
+    fi
+
+    if [[ "$i" == "15" || "$i" == "30" || "$i" == "60" ]]; then
+      echo "Namespace $COMPLIANCE_NS still exists; removing Compliance CR finalizers again..."
+      remove_compliance_finalizers "$COMPLIANCE_NS"
+      delete_compliance_resources "$COMPLIANCE_NS"
     fi
 
     echo "Waiting for namespace $COMPLIANCE_NS..."
