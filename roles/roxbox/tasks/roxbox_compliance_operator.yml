@@ -149,8 +149,12 @@
     namespace: "{{ roxbox_compliance_operator_namespace }}"
   register: roxbox_compliance_csv
   until: >
-    roxbox_compliance_csv.resources
+    roxbox_compliance_csv.get('resources', [])
+    | selectattr('spec', 'defined')
+    | selectattr('spec.displayName', 'defined')
     | selectattr('spec.displayName', 'search', 'Compliance Operator')
+    | selectattr('status', 'defined')
+    | selectattr('status.phase', 'defined')
     | selectattr('status.phase', 'equalto', 'Succeeded')
     | list
     | length > 0
