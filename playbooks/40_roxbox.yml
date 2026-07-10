@@ -5,7 +5,12 @@
   tags:
     - roxbox
   vars:
-    roxbox_play_kubeconfig: "{{ sno_workdirs.ocp }}/auth/kubeconfig"
+    roxbox_play_kubeconfig: >-
+      {{
+        (sno_workdirs.ocp ~ '/auth/kubeconfig')
+        if sno_workdirs is defined and sno_workdirs.ocp is defined
+        else ''
+      }}
     roxbox_merged_config: "{{ roxbox_defaults | default({}) | combine(roxbox_overrides | default({}), recursive=true) }}"
     roxbox_merged_central: "{{ roxbox_central_defaults | default({}) | combine(roxbox_central_overrides | default({}), recursive=true) }}"
     roxbox_merged_secured_cluster: >-
@@ -24,10 +29,15 @@
       ansible.builtin.import_role:
         name: roxbox
       vars:
-        roxbox_cluster: "{{ sno_box }}"
-        roxbox_dns: "{{ sno_dns }}"
+        roxbox_cluster: "{{ sno_box | default({}) }}"
+        roxbox_dns: "{{ sno_dns | default({}) }}"
         roxbox_kubeconfig: "{{ roxbox_play_kubeconfig }}"
-        roxbox_kube_cli: "{{ sno_workdirs.bin }}/oc"
+        roxbox_kube_cli: >-
+          {{
+            (sno_workdirs.bin ~ '/oc')
+            if sno_workdirs is defined and sno_workdirs.bin is defined
+            else 'oc'
+          }}
         roxbox_tls: "{{ sno_tls | default({}) }}"
         roxbox_lvms: "{{ sno_lvms | default({}) }}"
         roxbox_config: "{{ roxbox_merged_config }}"
